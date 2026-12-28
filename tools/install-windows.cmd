@@ -42,7 +42,7 @@ rem Скобки нужны, чтобы Windows прочитала остато�
   echo   В своих документах нажимайте кнопку «Номерок» на вкладке «Главная».
   echo.
   if not defined NOMEROK_TEST pause
-  exit /b 0
+  exit 0
 )
 
 {{MANIFEST_LINES}}

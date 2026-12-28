@@ -59,7 +59,7 @@ Copy-Item "$env:SystemRoot\System32\PING.EXE" "$env:TEMP\WINWORD.EXE"
 $w = Start-Process "$env:TEMP\WINWORD.EXE" '-n 12 127.0.0.1' -PassThru -WindowStyle Hidden
 $pull = Start-Job { Start-Sleep 5; Remove-Item $args[0] } -ArgumentList $cmd
 $o = Run $cmd; $o
-Check 'флешку вынули во время ожидания' (-not (Test-Path $cmd) -and $code -eq 0 -and $o -match 'Открываю Word')
+Check 'флешку вынули во время ожидания' (-not (Test-Path $cmd) -and $code -eq 0 -and $o -match 'Открываю Word' -and $o -notmatch 'cannot be found')
 Check 'просит закрыть Word' ($o -match 'закройте Word')
 Check 'дождался закрытия' ($w.HasExited)
 Run $off | Out-Null
