@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>7c39df68-488b-42bb-999b-27db6df517c5</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>Номерок</ProviderName>
+  <DefaultLocale>ru-RU</DefaultLocale>
+  <DisplayName DefaultValue="Номерок"/>
+  <Description DefaultValue="Следит за списком литературы и исправляет номера ссылок в тексте."/>
+  <IconUrl DefaultValue="https://HOST/icons/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://HOST/icons/icon-64.png"/>
+  <SupportUrl DefaultValue="https://HOST/demo/"/>
+  <AppDomains>
+    <AppDomain>https://HOST</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Document"/>
+  </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.3">
+      <Set Name="WordApi"/>
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://HOST/index.html"/>
+  </DefaultSettings>
+  <Permissions>ReadWriteDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="Start.Title"/>
+            <Description resid="Start.Text"/>
+            <LearnMoreUrl resid="Url.Demo"/>
+          </GetStarted>
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="Nomerok.Group">
+                <Label resid="App.Name"/>
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16"/>
+                  <bt:Image size="32" resid="Icon.32"/>
+                  <bt:Image size="80" resid="Icon.80"/>
+                </Icon>
+                <Control xsi:type="Button" id="Nomerok.Open">
+                  <Label resid="App.Name"/>
+                  <Supertip>
+                    <Title resid="App.Name"/>
+                    <Description resid="App.Tip"/>
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16"/>
+                    <bt:Image size="32" resid="Icon.32"/>
+                    <bt:Image size="80" resid="Icon.80"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>Office.AutoShowTaskpaneWithDocument</TaskpaneId>
+                    <SourceLocation resid="Url.Panel"/>
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="Icon.16" DefaultValue="https://HOST/icons/icon-16.png"/>
+        <bt:Image id="Icon.32" DefaultValue="https://HOST/icons/icon-32.png"/>
+        <bt:Image id="Icon.80" DefaultValue="https://HOST/icons/icon-80.png"/>
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="Url.Panel" DefaultValue="https://HOST/index.html"/>
+        <bt:Url id="Url.Demo" DefaultValue="https://HOST/demo/"/>
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="App.Name" DefaultValue="Номерок"/>
+        <bt:String id="Start.Title" DefaultValue="«Номерок» установлен"/>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="App.Tip" DefaultValue="Открыть панель, которая следит за номерами источников."/>
+        <bt:String id="Start.Text" DefaultValue="Нажмите «Номерок» на вкладке «Главная»."/>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

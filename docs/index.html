@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Номерок</title>
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="state" aria-live="polite"></main>
+<section id="insert" hidden>
+  <label for="q">Вставить ссылку</label>
+  <input id="q" type="search" placeholder="Фамилия или слово из названия" autocomplete="off" spellcheck="false">
+  <div id="found"></div>
+</section>
+<section id="check" hidden></section>
+<section id="prior" hidden></section>
+<p id="toast" role="status" hidden></p>
+<script>
+  // Демонстрация работает без Word: вместо него – страница demo/
+  if (new URLSearchParams(location.search).has('demo') && window.parent !== window) {
+    window.Word = window.parent.DemoWord; window.Office = window.parent.DemoOffice;
+    document.write('<script type="module" src="app.js"><\/script>');
+  } else {
+    document.write('<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"><\/script><script type="module" src="app.js"><\/script>');
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>«Номерок»: попробовать без установки</title>
+<link rel="icon" href="../icons/icon-32.png">
+<style>
+  :root { --desk: #e6e9ed; --sheet: #fff; --ink: #1c1f24; --soft: #5d6675; --line: #cfd5dd; --hit: #fdf1cf; --gone: #b23a2e; color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template: auto 1fr / 1fr 340px; background: var(--desk); color: var(--ink); font: 14px/1.5 "Segoe UI", -apple-system, system-ui, sans-serif; }
+  header { grid-column: 1 / -1; background: var(--sheet); border-bottom: 1px solid var(--line); padding: 10px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header p { margin: 0; flex: 1 1 320px; }
+  header button { font: inherit; border: 1px solid var(--line); background: none; border-radius: 6px; padding: 5px 12px; cursor: pointer; color: inherit; }
+  header button:hover { background: var(--desk); }
+  #scroll { overflow: auto; padding: 28px 20px; }
+  #sheet { background: var(--sheet); max-width: 720px; margin: 0 auto; padding: 64px 60px; font: 16px/1.6 "Times New Roman", Times, serif; box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
+  #sheet p { margin: 0 0 6px; text-align: justify; text-indent: 1.25cm; border-radius: 3px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #sheet h2 { font-size: 17px; text-align: center; margin: 22px 0 12px; }
+  #sheet .src { text-indent: 0; display: grid; grid-template-columns: 34px 1fr auto; gap: 4px; align-items: start; }
+  #sheet .src button { font: 12px/1 "Segoe UI", -apple-system, system-ui, sans-serif; border: 0; background: none; color: var(--gone); cursor: pointer; padding: 6px; border-radius: 4px; }
+  #sheet .src button:hover, #sheet .src button:focus-visible { background: #fbeae8; }
+  #sheet .ref { white-space: nowrap; }
+  #sheet .new { background: var(--hit); }
+  #sheet .sel { outline: 2px solid #f0c75e; outline-offset: 2px; }
+  iframe { border: 0; border-left: 1px solid var(--line); width: 100%; height: 100%; background: #fff; }
+  @media (max-width: 760px) { body { grid-template: auto 1fr 46vh / 1fr; } iframe { border-left: 0; border-top: 1px solid var(--line); } #sheet { padding: 32px 22px; } }
+</style>
+</head>
+<body>
+<header>
+  <p>Учебный документ со 120 условными источниками. Удалите любой источник в списке и нажмите «Исправить» в панели справа.</p>
+  <button id="down">К списку литературы</button>
+  <button id="reset">Начать заново</button>
+</header>
+<div id="scroll"><div id="sheet"></div></div>
+<script type="module">
+  import { createWord } from './mock-word.js';
+
+  const names = ['Абрамов', 'Беляев', 'Власова', 'Громов', 'Дёмина', 'Егоров', 'Жданов', 'Зимин', 'Ильина', 'Карпов', 'Лосев', 'Маслова', 'Носов', 'Орлова', 'Павлов', 'Рыбина', 'Смирнов', 'Титов', 'Уваров', 'Фомина'];
+  const topics = ['нагрузка', 'давление', 'дыхание', 'кровоток', 'питание', 'движение', 'сон', 'возраст', 'обмен', 'рост', 'осанка', 'зрение', 'слух'];
+  const source = (i) => `${names[i % 20]} А. ${'БВГДЕЖЗ'[i % 7]}. Условный источник ${i}: ${topics[i % 13]} и ${topics[(i * 5 + 3) % 13]} // Тестовый журнал. – ${1990 + (i % 34)}. – № ${1 + (i % 12)}. – С. ${10 + i}–${18 + i}.`;
+
+  const body = [
+    ['Обзор литературы', 2],
+    ['Первые наблюдения описаны ещё в работах [1, 2], а затем подтверждены на большей выборке [3–7].'],
+    ['Подробный разбор метода дан в [8, с. 45; 15, с. 7], его ограничения перечислены в [4, 5, 6].'],
+    ['Впервые этот показатель предложили измерять натощак [5]. Позднее порядок измерения уточнили [см. 12, с. 118].'],
+    ['Медиана возраста составила 45 [38; 52] лет, доля мужчин – 48%.'],
+    ['Данные последних лет [101–104, 110] расходятся с более ранними [17, 23, 31].'],
+  ];
+  for (let i = 0; i < 18; i++) {
+    const a = 9 + i * 6;
+    body.push([`Абзац ${i + 1} учебного текста опирается на несколько работ: [${a}, ${a + 2}], обзор [${a + 3}–${a + 5}] и отдельное сообщение [${a + 1}].`]);
+  }
+  body.push(['Итоговая оценка совпадает с выводами [118, 119] и [120].']);
+
+  const paras = [
+    ...body.map(([text, level]) => (level ? { text, style: 'Заголовок 1', outlineLevel: 1 } : { text })),
+    { text: 'Список литературы', style: 'Заголовок 1', outlineLevel: 1 },
+    ...Array.from({ length: 120 }, (_, i) => ({ text: source(i + 1), isListItem: true })),
+  ];
+  const { model, Word, Office } = createWord({ paras });
+  window.DemoWord = Word; window.DemoOffice = Office; window.demo = model;
+
+  const sheet = document.getElementById('sheet');
+  const seen = new Map(paras.map((p) => [p, p.text]));
+  const nodes = new Map();
+
+  function draw() {
+    nodes.clear();
+    sheet.replaceChildren(...model.paras.map((p) => {
+      let el;
+      if (p.outlineLevel === 1) { el = document.createElement('h2'); el.textContent = p.text; }
+      else if (p.isListItem) {
+        el = document.createElement('p'); el.className = 'src';
+        const n = document.createElement('span'); n.textContent = `${model.number(p)}.`;
+        const t = document.createElement('span'); t.textContent = p.text;
+        const b = document.createElement('button'); b.textContent = 'Удалить'; b.setAttribute('aria-label', `Удалить источник ${model.number(p)}`);
+        b.onclick = () => { model.paras.splice(model.paras.indexOf(p), 1); model.changed(); };
+        el.append(n, t, b);
+      } else {
+        el = document.createElement('p');
+        const was = (seen.get(p) || '').match(/\[[^\]]+\]/g) || [];
+        for (const part of p.text.split(/(\[[^\]]+\])/)) {
+          if (/^\[/.test(part)) { const s = document.createElement('span'); s.className = `ref${was.includes(part) ? '' : ' new'}`; s.textContent = part; el.append(s); }
+          else el.append(part);
+        }
+      }
+      el.addEventListener('click', () => {
+        const s = getSelection();
+        if (!s.rangeCount || !el.contains(s.anchorNode)) return;
+        const r = document.createRange(); r.setStart(el, 0); r.setEnd(s.anchorNode, s.anchorOffset);
+        const i = r.toString().length;
+        model.selection = { para: p, start: i, end: i };
+      });
+      nodes.set(p, el);
+      return el;
+    }));
+  }
+  model.onRender(draw);
+  model.onSelect = (s) => {
+    const el = nodes.get(s.para);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    el.classList.add('sel');
+    setTimeout(() => el.classList.remove('sel'), 1600);
+  };
+  draw();
+  model.selection = { para: model.paras[1], start: model.paras[1].text.length - 1, end: model.paras[1].text.length - 1 };
+
+  document.getElementById('down').onclick = () => sheet.querySelector('.src').previousElementSibling.scrollIntoView();
+  document.getElementById('reset').onclick = () => location.reload();
+  const f = document.createElement('iframe');
+  f.src = '../index.html?demo'; f.title = 'Панель «Номерок»';
+  document.body.append(f);
+</script>
+</body>
+</html>

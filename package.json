@@ -1,0 +1,10 @@
+{
+  "name": "nomerok",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Надстройка Word: следит за списком литературы и исправляет номера ссылок",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}
