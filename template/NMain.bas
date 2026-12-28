@@ -459,8 +459,13 @@ Private Function Box(ByVal text As String, ByVal kind As Long) As Long
 #End If
 End Function
 
+' В русском Word для Mac «Да» и «Нет» подписаны по-испански, а «OK» понятно на любом языке
 Private Function Ask(ByVal text As String) As Boolean
+#If Mac Then
+    Ask = Box(text, 1 + 32) = 1
+#Else
     Ask = Box(text, 4 + 32) = 6
+#End If
 End Function
 
 Private Sub Tell(ByVal text As String)

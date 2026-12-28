@@ -25,7 +25,7 @@ function word() {
     get activedocument() { return w.docs[0]; },
     get selection() { return w.cursor ? w.cursor() : w.docs[0].sel(0); },
     thisdocument: { isHost: 'Document', saved: false },
-    msgbox: fn((text, kind) => { w.said.push(text); return kind === 36 ? (w.answers.length ? w.answers.shift() : 7) : 1; }),
+    msgbox: fn((text, kind) => { w.said.push(text); return kind === 33 ? (w.answers.shift() === 6 ? 1 : 2) : 1; }),
     inputbox: fn((text) => { w.said.push(text); return w.answers.shift() ?? ''; }),
     nwatch: () => ({ isHost: 'NWatch', app: null }),
   };
