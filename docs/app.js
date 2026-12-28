@@ -1,7 +1,7 @@
 import {
   analyse, buildPlan, makeBaseline, baselineBeforeRemoval, invertEdits, checkDocument, norm, usualSeparator,
-} from './engine.js';
-import { readDocument, applyJobs, jump, insertCitation, loadMemory, saveMemory, findManager, watch } from './word.js';
+} from './engine.js?v=3fbdd9d6';
+import { readDocument, applyJobs, undoLast, canUndo, jump, insertCitation, loadMemory, saveMemory, findManager, watch } from './word.js?v=3fbdd9d6';
 
 // ---------- Мелочи ----------
 
@@ -58,6 +58,7 @@ let done = null; // итог последнего исправления
 let manager; // undefined – ещё не смотрели
 let busy = false;
 let again = false;
+let working = false; // идёт исправление или возврат: второе нажатие не должно запустить их ещё раз
 let shown = '';
 
 const seq = (cites) => cites.map((c) => c.raw).join('');
@@ -65,6 +66,7 @@ const seq = (cites) => cites.map((c) => c.raw).join('');
 async function scan() {
   if (busy) { again = true; return; }
   busy = true;
+  const began = Date.now();
   try {
     const { paras, region } = await readDocument();
     const res = region ? analyse(paras, region) : { bib: null, cites: [] };
@@ -75,15 +77,37 @@ async function scan() {
     if (!doc) showError(e);
     else console.warn(e);
   } finally {
+    took = Date.now() - began;
     busy = false;
     if (again) { again = false; schedule(); }
   }
 }
 
+// Удалён или добавлен абзац – смотрим сразу. Человек просто печатает – ждём паузы
+// тем дольше, чем больше документ, чтобы не мешать набору.
 let timer;
-function schedule() {
+let took = 0;
+let urgent = false;
+function schedule(fast = true) {
+  urgent ||= fast;
   clearTimeout(timer);
-  timer = setTimeout(scan, 900);
+  timer = setTimeout(() => { urgent = false; scan(); }, urgent ? 300 : Math.max(1500, took * 3));
+}
+
+// Дожидаемся конца чтения документа и занимаем Word под исправление
+async function begin(title) {
+  working = true;
+  const bar = h('i');
+  show('work', h('h1', {}, title), h('div', { class: 'bar' }, bar));
+  while (busy) await new Promise((r) => { setTimeout(r, 40); });
+  busy = true;
+  return (x) => { bar.style.width = `${Math.round(x * 100)}%`; };
+}
+function finish() {
+  working = false;
+  busy = false;
+  render();
+  if (again) { again = false; schedule(); }
 }
 
 function decide() {
@@ -122,44 +146,42 @@ const recognised = () => {
 
 // ---------- Действия ----------
 
+const read = async () => {
+  const now = await readDocument(true);
+  return { ...now, ...(now.region ? analyse(now.paras, now.region) : { bib: null, cites: [] }) };
+};
+const textOf = (d) => d.paras.map((p) => p.text).join('\n');
+
 async function fix() {
-  busy = true;
+  if (working) return;
+  const seen = JSON.stringify(plan.edits);
+  const progress = await begin('Исправляю номера');
   try {
     // Перечитываем документ начисто: правим только то, что человек видел в панели
-    const seen = JSON.stringify(plan.edits);
-    const now = await readDocument(true);
-    doc = { ...now, ...(now.region ? analyse(now.paras, now.region) : { bib: null, cites: [] }) };
+    progress(0.05);
+    doc = await read();
     decide();
     if (!plan || JSON.stringify(plan.edits) !== seen) {
-      busy = false;
       toast('Документ успел измениться. Посмотрите обновлённые правки.');
       return;
     }
-  } catch (e) {
-    busy = false;
-    showError(e);
-    return;
-  }
-  const { paras, cites } = doc;
-  const hasLive = plan.edits.some((e) => e.live);
-  const byPara = new Map();
-  for (const e of plan.edits) byPara.set(e.p, [...(byPara.get(e.p) || []), e]);
-  const jobs = [...byPara].map(([p, edits]) => ({ p, text: paras[p].text, edits }));
-  const orphans = plan.refs.filter((r) => r.status === 'remove');
-  const bar = h('i');
-  show('work', h('h1', {}, 'Исправляю номера'), h('div', { class: 'bar' }, bar));
-  try {
-    const res = await applyJobs(jobs, plan.empties, (x) => { bar.style.width = `${Math.round(x * 100)}%`; });
+    const { paras, cites } = doc;
+    const hasLive = plan.edits.some((e) => e.live);
+    const byPara = new Map();
+    for (const e of plan.edits) byPara.set(e.p, [...(byPara.get(e.p) || []), e]);
+    const jobs = [...byPara].map(([p, edits]) => ({ p, text: paras[p].text, edits }));
+    const orphans = plan.refs.filter((r) => r.status === 'remove');
+
+    const res = await applyJobs(jobs, plan.empties, (x) => progress(0.2 + x * 0.6));
     const failed = new Set(res.failed.map((e) => `${e.p}:${e.start}`));
     const ok = plan.edits.filter((e) => !failed.has(`${e.p}:${e.start}`));
     const back = invertEdits(paras, ok, plan.empties);
-    
+
     const old = base;
-    const fresh = await readDocument(true);
-    doc = { ...fresh, ...analyse(fresh.paras, fresh.region) };
+    doc = await read();
     if (!res.failed.length) base = makeBaseline(doc.bib, doc.cites);
     await saveMemory(base);
-    journal = { base: old, before: seq(cites), after: seq(doc.cites), back: hasLive ? null : back };
+    journal = { base: old, before: seq(cites), after: seq(doc.cites), back: hasLive ? null : back, text: hasLive ? textOf(doc) : '' };
     done = {
       cites: ok.filter((e) => e.kind === 'cite').length,
       list: ok.filter((e) => e.kind === 'list').length,
@@ -172,38 +194,52 @@ async function fix() {
     };
     include = new Set();
     plan = null;
-    if (res.failed.length) decideAfterFailure(); else render();
+    if (res.failed.length) {
+      const n = res.failed.length;
+      journal = null;
+      decide();
+      toast(`Не удалось исправить ${places(n)}: абзац изменился во время работы. Проверьте предложенные правки.`);
+    }
   } catch (e) {
-    showError(e);
+    failedAt = e;
   } finally {
-    busy = false;
+    finish();
   }
-}
-
-function decideAfterFailure() {
-  const n = done.failed.length;
-  journal = null;
-  decide();
-  toast(`Не удалось исправить ${places(n)}: абзац изменился во время работы. Проверьте предложенные правки.`);
 }
 
 async function undo() {
-  busy = true;
-  show('work', h('h1', {}, 'Возвращаю прежние номера'));
+  if (working) return;
+  const j = journal;
+  await begin('Возвращаю прежние номера');
   try {
-    const res = await applyJobs(journal.back.map((b) => ({ p: b.p, text: b.text, edits: b.edits })));
-    base = journal.base;
+    if (j.back) {
+      const res = await applyJobs(j.back.map((b) => ({ p: b.p, text: b.text, edits: b.edits })));
+      if (res.failed.length) toast(`${places(res.failed.length)} вернуть не удалось: эти абзацы уже изменены.`);
+    } else {
+      // Живые ссылки возвращает сам Word, если после исправления в тексте ничего не меняли
+      const same = textOf(await read()) === j.text;
+      if (same) await undoLast();
+      const now = same && await read();
+      if (!same || seq(now.cites) !== j.before) {
+        if (same && textOf(now) !== j.text) await undoLast(); // отменилось что-то другое: возвращаем
+        toast(`После исправления документ менялся. Нажимайте ${undoKey()}, пока номера не вернутся.`);
+        return;
+      }
+    }
+    base = j.base;
     await saveMemory(base);
     journal = null;
     done = null;
-    if (res.failed.length) toast(`${places(res.failed.length)} вернуть не удалось: эти абзацы уже изменены.`);
+    doc = await read();
+    decide();
   } catch (e) {
-    showError(e);
+    failedAt = e;
   } finally {
-    busy = false;
+    finish();
   }
-  await scan();
 }
+
+const undoKey = () => (Office.context.platform === 'Mac' ? '⌘Z' : 'Ctrl+Z');
 
 function keep() {
   base = makeBaseline(doc.bib, doc.cites);
@@ -256,7 +292,10 @@ const fold = (count, title, items, open = false) =>
 
 const sourceLine = (n, text, cls) => h('div', { class: 'source' }, tag(n, cls), h('span', {}, text));
 
+let failedAt = null;
 function render() {
+  if (working) return;
+  if (failedAt) { const e = failedAt; failedAt = null; showError(e); return; }
   const has = !!doc?.bib;
   $('insert').hidden = !has || !!manager;
   $('check').hidden = !has || !!plan;
@@ -383,7 +422,7 @@ function showDone() {
   const text = [done.cites && `${linksAcc(done.cites)} в тексте`, done.list && `${plural(done.list, 'номер', 'номера', 'номеров')} в списке`].filter(Boolean);
   show('done', h('h1', {}, 'Готово'),
     h('p', {}, text.length ? `Исправлено: ${text.join(' и ')}.` : 'Лишняя строка убрана.'),
-    journal && !journal.back ? h('p', { class: 'soft' }, `Ссылки остались живыми. Отменить исправление можно в самом Word: ${Office.context.platform === 'Mac' ? '⌘Z' : 'Ctrl+Z'}.`) : null,
+    journal && !journal.back && !canUndo() ? h('p', { class: 'soft' }, `Отменить исправление можно в самом Word: ${undoKey()}.`) : null,
     done.tracking ? h('p', { class: 'soft' }, 'Запись исправлений на это время отключалась и снова включена.') : null,
     done.orphans.length ? h('div', { class: 'note' },
       h('p', {}, 'Остались без ссылки, просмотрите:'),
@@ -392,7 +431,7 @@ function showDone() {
         onclick: async () => { if (!await jump(o.p, o.text, 0, null).catch(() => false)) toast('Это место уже изменилось.'); },
       }, h('span', {}, o.ctx.left, h('del', {}, o.ctx.raw), o.ctx.right))))) : null,
     h('div', { class: 'row' },
-      journal?.back && h('button', { class: 'link', onclick: undo }, 'Вернуть как было'),
+      journal && (journal.back || canUndo()) && h('button', { class: 'link', onclick: undo }, 'Вернуть как было'),
       h('button', { class: 'link', onclick: () => { done = null; render(); } }, 'Скрыть')));
 }
 
@@ -478,6 +517,25 @@ function showFound() {
 
 // ---------- Запуск ----------
 
+// Страница открыта в браузере, а не в Word
+function showInstall() {
+  const win = !/Macintosh|Mac OS/.test(navigator.userAgent);
+  const file = (w) => (w ? 'install/install-windows.cmd' : 'install/nomerok-mac.zip');
+  document.body.classList.add('site');
+  show('outside', h('h1', {}, '«Номерок» для Word'),
+    h('p', {}, 'Удалили источник из списка литературы – «Номерок» исправит номера ссылок во всём тексте.'),
+    h('a', { class: 'main', href: file(win), download: win ? 'Номерок.cmd' : 'Номерок.zip' }, `Скачать для ${win ? 'Windows' : 'Mac'}`),
+    h('ol', {},
+      h('li', {}, win ? 'Откройте скачанный файл двойным щелчком.' : 'Распакуйте архив и откройте файл «Номерок».'),
+      h('li', {}, 'Закройте Word, если он открыт.'),
+      h('li', {}, 'Word откроется сам, «Номерок» будет справа.')),
+    h('p', { class: 'soft' }, win
+      ? 'Подписи издателя у файла нет, поэтому Windows может остановить запуск. Тогда нажмите «Подробнее», затем «Выполнить в любом случае».'
+      : 'Подписи разработчика у файла нет, поэтому macOS может остановить запуск. Тогда откройте «Системные настройки», «Конфиденциальность и безопасность» и нажмите «Всё равно открыть».'),
+    h('p', {}, h('a', { href: 'demo/' }, 'Попробовать без установки'), ' · ',
+      h('a', { href: file(!win), download: win ? 'Номерок.zip' : 'Номерок.cmd' }, `Скачать для ${win ? 'Mac' : 'Windows'}`)));
+}
+
 function theme() {
   let dark = matchMedia('(prefers-color-scheme: dark)').matches;
   const t = Office.context?.officeTheme;
@@ -492,8 +550,7 @@ show('load', h('h1', {}, 'Читаю документ'), h('p', { class: 'soft' 
 Office.onReady(async (info) => {
   theme();
   if (info?.host !== 'Word') {
-    show('outside', h('h1', {}, '«Номерок» работает внутри Word'),
-      h('p', {}, 'Это страница панели. Чтобы посмотреть, как она действует, откройте ', h('a', { href: 'demo/' }, 'пример без установки'), '.'));
+    showInstall();
     return;
   }
   $('q').addEventListener('input', showFound);

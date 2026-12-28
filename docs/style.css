@@ -108,3 +108,13 @@ form.inline button:hover { background: var(--field); }
 }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+
+h1, h2, button, label, summary { user-select: none; -webkit-user-select: none; }
+
+/* Страница установки в браузере */
+.site { max-width: 520px; margin: 0 auto; padding-top: 12vh; font-size: 16px; }
+.site h1 { font-size: 30px; margin-bottom: 12px; }
+.site ol { margin: 20px 0; padding-left: 22px; }
+.site li { margin-bottom: 6px; }
+.site .soft { font-size: 14px; }
+a.main { text-decoration: none; text-align: center; }

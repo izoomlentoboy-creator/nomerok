@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Номерок</title>
 <link rel="icon" href="icons/icon-32.png">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3fbdd9d6">
 </head>
 <body>
-<main id="state" aria-live="polite"></main>
+<main id="state" aria-live="polite"><h1>Читаю документ</h1><p class="soft">Если надпись не меняется дольше минуты, проверьте интернет и откройте панель заново.</p></main>
 <section id="insert" hidden>
   <label for="q">Вставить ссылку</label>
   <input id="q" type="search" placeholder="Фамилия или слово из названия" autocomplete="off" spellcheck="false">
@@ -21,9 +21,9 @@
   // Демонстрация работает без Word: вместо него – страница demo/
   if (new URLSearchParams(location.search).has('demo') && window.parent !== window) {
     window.Word = window.parent.DemoWord; window.Office = window.parent.DemoOffice;
-    document.write('<script type="module" src="app.js"><\/script>');
+    document.write('<script type="module" src="app.js?v=3fbdd9d6"><\/script>');
   } else {
-    document.write('<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"><\/script><script type="module" src="app.js"><\/script>');
+    document.write('<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"><\/script><script type="module" src="app.js?v=3fbdd9d6"><\/script>');
   }
 </script>
 </body>

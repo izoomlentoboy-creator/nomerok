@@ -661,12 +661,15 @@ function liveFrame(base, cur) {
   });
 }
 
-// Ссылка исчезает целиком: вместе с ней уходит лишний пробел
+// Ссылка исчезает целиком: вместе с ней уходит лишний пробел,
+// а в «1980 г. [5].» – ещё и вторая точка
 function cutRange(text, start, raw) {
-  const end = start + raw.length;
-  const before = text[start - 1] || '';
-  const after = text[end] || '';
+  let end = start + raw.length;
   const space = /[ \u00a0]/;
+  const before = text[start - 1] || '';
+  const last = space.test(before) ? text[start - 2] : before;
+  if (text[end] === '.' && text[end + 1] !== '.' && /[.…!?]/.test(last || '')) raw += text[end++];
+  const after = text[end] || '';
   if (space.test(before) && (!after || /[\s\u00a0.,;:!?)»]/.test(after))) return { start: start - 1, old: before + raw };
   if (!before && space.test(after)) return { start, old: raw + after };
   return { start, old: raw };

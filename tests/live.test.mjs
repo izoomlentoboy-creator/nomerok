@@ -142,3 +142,29 @@ test('вставка ссылки остаётся живой, новый ист
   assert.equal(m.paras[1].text, 'Готово [5, 9]');
   assert.match(marksOf(m, 1)[1], /^Nomerok_/);
 });
+
+test('исправление – один шаг отмены, и отмена возвращает и номера, и поля', async () => {
+  const m = open(BODY);
+  const a = await snapshot();
+  const base = E.makeBaseline(a.bib, a.cites, { printed: true });
+  drop(m, 5);
+  const b = await snapshot();
+  const steps = m.steps.length;
+  const { res } = await fix(base, b);
+  assert.deepEqual(res.failed, []);
+  await snapshot();
+  assert.equal(m.steps.length, steps + 1);
+  await W.undoLast();
+  assert.deepEqual(m.paras.slice(0, BODY.length).map((p) => p.text), BODY);
+  assert.deepEqual(marksOf(m, 0), ['Lit4', 'Lit5', 'Lit6', 'Lit5']);
+});
+
+test('после исчезнувшей ссылки не остаётся второй точки', async () => {
+  const m = open(['Рак почки, т. е. в 1980 г. [5]. Следовательно, так.', 'Так ли это? [5]. Да.', 'И т. д. [5]...', 'Обычно [5].', 'В 1980 г. [4; 5]. Далее.', 'Г. [5] Далее.']);
+  const a = await snapshot();
+  const base = E.makeBaseline(a.bib, a.cites, { printed: true });
+  drop(m, 5);
+  const { res } = await fix(base, await snapshot());
+  assert.deepEqual(res.failed, []);
+  assert.deepEqual(m.paras.slice(0, 6).map((p) => p.text), ['Рак почки, т. е. в 1980 г. Следовательно, так.', 'Так ли это? Да.', 'И т. д....', 'Обычно.', 'В 1980 г. [4]. Далее.', 'Г. Далее.']);
+});

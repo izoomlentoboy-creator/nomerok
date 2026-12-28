@@ -1,0 +1,16 @@
+# Проверяет установщик на настоящей Windows. Самого Word на этой машине нет.
+name: Установка на Windows
+on:
+  push:
+    paths: ['docs/install/**', 'docs/manifest.xml', 'tests/windows.ps1', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./tests/windows.ps1

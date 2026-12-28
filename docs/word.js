@@ -1,10 +1,11 @@
 // Связь с Word: чтение абзацев, точечная замена, слежение за правками.
-import { locateBibliography, occurrence, addToGroup, applyToText, numberTokens } from './engine.js';
+import { locateBibliography, occurrence, addToGroup, applyToText, numberTokens } from './engine.js?v=3fbdd9d6';
 
 const KEY = 'nomerok';
-const CHUNK = 60; // правок за один запрос к Word
+const CHUNK = 200; // абзацев за один запрос на чтение
 
 const api = (v) => Office.context.requirements.isSetSupported('WordApi', v);
+export const canUndo = () => Office.context.requirements.isSetSupported('WordApiDesktop', '1.4');
 
 const RE_HEAD = /^(?:heading|заголовок)\s*(\d)/i;
 const RE_TOC = /^(?:toc|оглавление)(?:\s|\d|$)/i;
@@ -12,67 +13,36 @@ const RE_TOC = /^(?:toc|оглавление)(?:\s|\d|$)/i;
 // Сноски ставим перед основным текстом: так список литературы
 // всегда тянется до конца массива и сноски в него не попадают.
 let live = null; // есть ли в документе перекрёстные ссылки на номера; null – ещё не смотрели
-const seenRefs = new Map(); // текст абзаца и его очередь среди одинаковых → ссылки, чтобы не читать поля заново
 const RE_NUMREF = /^\s*REF\s+("?)([^\s"]+)\1(?=\s).*\\[nrw]\b/i;
 const RE_ANYREF = /^\s*REF\s+("?)([^\s"]+)\1/i;
 const RE_MAYBE = /\[[^\]]*(?:\d|!)/;
 
-async function readRefs(ctx, paras, proxies, fresh) {
-  if (!api('1.5')) return;
-  if (live === null || fresh) {
-    const f = ctx.document.body.fields;
-    f.load('code');
-    await ctx.sync();
-    live = f.items.some((x) => RE_NUMREF.test(x.code || ''));
-  }
-  if (!live) return;
-  if (fresh) seenRefs.clear();
-  const count = new Map();
-  const ask = [];
-  paras.forEach((p, i) => {
-    if (p.toc || !RE_MAYBE.test(p.text)) return;
-    const n = (count.get(p.text) || 0) + 1;
-    count.set(p.text, n);
-    const key = `${n}\n${p.text}`;
-    if (seenRefs.has(key)) { p.refs = seenRefs.get(key); return; }
-    ask.push([i, key]);
-  });
-  for (let k = 0; k < ask.length; k += 150) {
-    const part = ask.slice(k, k + 150).map(([i, key]) => {
-      const f = proxies[i].fields;
-      f.load('code,result/text');
-      return [i, key, f];
-    });
-    await ctx.sync();
-    for (const [i, key, f] of part) {
-      paras[i].refs = f.items.map((x) => [RE_ANYREF.exec(x.code || ''), x]).filter(([m]) => m)
-        .map(([m, x]) => ({ mark: m[2], text: x.result.text, code: x.code }));
-      seenRefs.set(key, paras[i].refs);
-    }
-  }
-}
-
+// Документ читаем двумя запросами: каждый лишний заметно замедляет большую работу
 async function load(ctx, fresh = false) {
-  const body = ctx.document.body.paragraphs;
+  const doc = ctx.document;
+  const body = doc.body.paragraphs;
   body.load('text,isListItem,outlineLevel,style');
-  let notes = null;
-  if (api('1.5')) {
-    notes = [ctx.document.body.footnotes, ctx.document.body.endnotes];
-    notes.forEach((n) => n.load('items'));
-  }
+  const notes = api('1.5') ? [doc.body.footnotes, doc.body.endnotes] : [];
+  notes.forEach((n) => n.load('items'));
+  const codes = api('1.5') && (live === null || fresh) ? doc.body.fields : null;
+  codes?.load('code');
+  const tracked = api('1.6') ? doc.body.getTrackedChanges() : null;
+  tracked?.load('type');
   await ctx.sync();
+  if (codes) live = codes.items.some((x) => RE_NUMREF.test(x.code || ''));
+  // Источник, удалённый в режиме исправлений, в документе ещё лежит. Спрашивать о каждом долго,
+  // поэтому сначала узнаём, есть ли такие удаления вообще
+  const struck = tracked ? tracked.items.some((x) => x.type === 'Deleted') : api('1.4');
 
   const proxies = [];
   const paras = [];
-  if (notes) {
-    const sets = notes.flatMap((n) => n.items).map((n) => n.body.paragraphs);
-    if (sets.length) {
-      sets.forEach((s) => s.load('text'));
-      await ctx.sync();
-      for (const s of sets) for (const p of s.items) {
-        proxies.push(p);
-        paras.push({ text: p.text, isList: false, list: '', level: 0, toc: false, note: true });
-      }
+  const sets = notes.flatMap((n) => n.items).map((n) => n.body.paragraphs);
+  if (sets.length) {
+    sets.forEach((s) => s.load('text'));
+    await ctx.sync();
+    for (const s of sets) for (const p of s.items) {
+      proxies.push(p);
+      paras.push({ text: p.text, isList: false, list: '', level: 0, toc: false, note: true });
     }
   }
   for (const p of body.items) {
@@ -88,41 +58,31 @@ async function load(ctx, fresh = false) {
   }
 
   const region = locateBibliography(paras);
-  if (region) {
-    const items = [];
-    for (let i = region.start; i < region.end; i++) {
-      if (paras[i].isList) {
-        const li = proxies[i].listItemOrNullObject;
-        li.load('listString');
-        items.push([i, li]);
-      }
-    }
-    let reviewed = [];
-    if (api('1.4')) {
-      // Источник, удалённый в режиме исправлений, в документе ещё лежит
-      for (let i = region.start; i < region.end; i++) reviewed.push([i, proxies[i].getReviewedText('Current')]);
-    }
-    try {
-      await ctx.sync();
-    } catch (e) {
-      if (!reviewed.length) throw e;
-      reviewed = [];
-      items.forEach(([, li]) => li.load('listString'));
-      await ctx.sync();
-    }
-    for (const [i, li] of items) if (!li.isNullObject) paras[i].list = li.listString || '';
-    for (const [i, r] of reviewed) {
-      if (paras[i].text.trim() && !String(r.value).trim()) paras[i].struck = true;
-    }
+  const inRegion = region ? Array.from({ length: region.end - region.start }, (_, k) => region.start + k) : [];
+  const lists = inRegion.filter((i) => paras[i].isList).map((i) => [i, proxies[i].listItemOrNullObject]);
+  lists.forEach(([, li]) => li.load('listString'));
+  const marks = live ? inRegion.filter((i) => paras[i].text.trim()).map((i) => [i, proxies[i].getRange('Content').getBookmarks(true, false)]) : [];
+  const refs = [];
+  if (live) paras.forEach((p, i) => {
+    if (p.toc || !RE_MAYBE.test(p.text)) return;
+    const f = proxies[i].fields;
+    f.load('code,result/text');
+    refs.push([i, f]);
+  });
+  if (lists.length || marks.length || refs.length) await ctx.sync();
+  for (const [i, li] of lists) if (!li.isNullObject) paras[i].list = li.listString || '';
+  for (const [i, m] of marks) paras[i].marks = m.value || [];
+  for (const [i, f] of refs) {
+    paras[i].refs = f.items.map((x) => [RE_ANYREF.exec(x.code || ''), x]).filter(([m]) => m)
+      .map(([m, x]) => ({ mark: m[2], text: x.result.text, code: x.code }));
   }
-  await readRefs(ctx, paras, proxies, fresh);
-  if (region && live) {
-    const marks = [];
-    for (let i = region.start; i < region.end; i++) {
-      if (paras[i].text.trim()) marks.push([i, proxies[i].getRange('Content').getBookmarks(true, false)]);
-    }
-    await ctx.sync();
-    for (const [i, m] of marks) paras[i].marks = m.value || [];
+
+  if (struck && region) {
+    try {
+      const now = inRegion.map((i) => [i, proxies[i].getReviewedText('Current')]);
+      await ctx.sync();
+      for (const [i, r] of now) if (paras[i].text.trim() && !String(r.value).trim()) paras[i].struck = true;
+    } catch { /* Word не показывает исправления: считаем список таким, какой он есть */ }
   }
   return { paras, proxies, region };
 }
@@ -154,159 +114,146 @@ const query = (s) => s.replace(/\^/g, '^^').replace(/\t/g, '^t').replace(/\v/g, 
 
 // jobs: [{ p, text, edits: [{ start, old, new }] }], deletions: [p]
 // text – каким абзац должен быть сейчас; если он другой, абзац не трогаем.
+// Сначала всё находим, потом меняем одним запросом: для Word это один шаг отмены.
 export const applyJobs = (jobs, deletions = [], onProgress = () => {}) => Word.run(async (ctx) => {
   const { paras, proxies } = await load(ctx);
+  onProgress(0.3);
+  const work = [];
   const failed = [];
-  const queue = [];
-  const liveJobs = [];
   for (const job of jobs) {
-    if (!paras[job.p] || paras[job.p].text !== job.text) { failed.push(...job.edits.map((e) => ({ ...e, p: job.p }))); continue; }
-    if (job.edits.some((e) => e.live)) { liveJobs.push(job); continue; }
-    for (const e of job.edits) queue.push({ ...e, p: job.p, text: job.text });
+    if (paras[job.p]?.text !== job.text) { failed.push(...job.edits.map((e) => ({ ...e, p: job.p }))); continue; }
+    work.push({ ...job, para: proxies[job.p], want: applyToText(job.text, job.edits), spots: [], fields: null });
   }
-  const total = queue.length + liveJobs.length;
 
-  // Правка номеров не должна превращаться в сотни исправлений рецензента
+  // 1. Поиск: ничего не меняем
+  for (let i = 0; i < work.length; i += CHUNK) {
+    for (const w of work.slice(i, i + CHUNK)) {
+      const found = new Map();
+      const find = (needle) => {
+        if (!found.has(needle)) {
+          const r = w.para.search(query(needle), { matchCase: true });
+          r.load('text');
+          found.set(needle, r);
+        }
+        return found.get(needle);
+      };
+      find.para = w.para;
+      for (const e of [...w.edits].sort((x, y) => y.start - x.start)) {
+        if (e.live && e.same) continue; // состав скобок прежний, достаточно обновить поля
+        w.spots.push(spot(w.text, e, find));
+      }
+      if (w.edits.some((e) => e.live)) { w.fields = w.para.fields; w.fields.load('code,result/text'); }
+    }
+    await ctx.sync();
+    onProgress(0.3 + 0.3 * Math.min(1, (i + CHUNK) / work.length));
+  }
+  for (const w of work) for (const x of w.spots) if (!(x.range = x.locate())) w.bad = true;
+  const ready = work.filter((w) => !w.bad);
+
+  // 2. Все правки одним запросом. Правка номеров не должна превращаться в сотни исправлений рецензента
+  const doc = ctx.document;
   let tracking = null;
   if (api('1.4')) {
-    ctx.document.load('changeTrackingMode');
+    doc.load('changeTrackingMode');
     await ctx.sync();
-    if (ctx.document.changeTrackingMode !== 'Off') {
-      tracking = ctx.document.changeTrackingMode;
-      ctx.document.changeTrackingMode = 'Off';
+    if (doc.changeTrackingMode !== 'Off') { tracking = doc.changeTrackingMode; doc.changeTrackingMode = 'Off'; }
+  }
+  for (const w of ready) {
+    ownFields(w).forEach((x) => x.updateResult());
+    for (const { e, range } of w.spots) {
+      if (e.live && e.new) putLinks(range, e.new, e.marks, e.code);
+      else if (!e.old) range.insertText(e.new);
+      else if (e.new) range.insertText(e.new, 'Replace');
+      else range.delete();
     }
   }
+  for (const p of [...deletions].sort((a, b) => b - a)) if (paras[p] && !paras[p].text.trim()) proxies[p].delete();
+  if (tracking) doc.changeTrackingMode = tracking;
+  let error = null;
+  try { await ctx.sync(); } catch (e) { error = e; }
+  onProgress(0.9);
+  if (error && tracking) { doc.changeTrackingMode = tracking; await ctx.sync(); }
 
-  let done = 0;
-  try {
-    // Абзац целиком попадает в одну порцию: номера вхождений считаны до правок
-    for (let i = 0; i < queue.length;) {
-      let j = Math.min(i + CHUNK, queue.length);
-      while (j < queue.length && queue[j].p === queue[j - 1].p) j++;
-      const part = queue.slice(i, j);
-      const found = new Map();
-      for (const e of part) {
-        if (e.old) { e.needle = e.old; e.at = e.start; }
-        else if (e.start > 0) { e.at = Math.max(0, e.start - 40); e.needle = e.text.slice(e.at, e.start); }
-        if (!e.needle) continue;
-        const id = `${e.p}\n${e.needle}`;
-        if (!found.has(id)) {
-          const r = proxies[e.p].search(query(e.needle), { matchCase: true });
-          r.load('text');
-          found.set(id, r);
-        }
-        e.hits = found.get(id);
-      }
-      await ctx.sync();
-      for (const e of part) {
-        if (!e.needle) { proxies[e.p].insertText(e.new, 'Start'); done++; continue; }
-        const hit = e.hits.items.filter((r) => r.text === e.needle)[occurrence(e.text, e.needle, e.at)];
-        if (!hit) { failed.push(e); continue; }
-        if (!e.old) hit.insertText(e.new, 'End');
-        else if (e.new) hit.insertText(e.new, 'Replace');
-        else hit.delete();
-        done++;
-      }
-      await ctx.sync();
-      i = j;
-      onProgress(i / total);
-    }
-    for (let i = 0; i < liveJobs.length; i += CHUNK) {
-      const res = await applyLive(ctx, proxies, liveJobs.slice(i, i + CHUNK));
-      done += res.done;
-      failed.push(...res.failed);
-      onProgress((queue.length + Math.min(i + CHUNK, liveJobs.length)) / total);
-    }
-    for (const p of [...deletions].sort((a, b) => b - a)) if (paras[p] && !paras[p].text.trim()) proxies[p].delete();
-    await ctx.sync();
-  } finally {
-    if (tracking) { ctx.document.changeTrackingMode = tracking; await ctx.sync(); }
-  }
-  return { done, failed, tracking: !!tracking };
-});
-
-// Числа в только что вставленной записи превращаем в поля REF, с конца к началу
-async function makeFields(ctx, puts) {
-  const fill = [];
-  for (const { range, text, marks, code } of puts) {
-    const own = [...numberTokens(text)].map((t, i) => {
-      if (!marks[i]) return null;
-      const hits = range.search(t.text);
-      hits.load('text');
-      return { hits, at: occurrence(text, t.text, t.start), mark: marks[i], tail: (code || '').replace(RE_ANYREF, '').trim() || '\\n \\h \\t' };
-    });
-    fill.push(...own.filter(Boolean).reverse());
-  }
-  if (!fill.length) return;
-  await ctx.sync();
-  for (const f of fill) f.hits.items[f.at]?.insertField('Replace', 'Ref', `${f.mark} ${f.tail}`, false);
-  await ctx.sync();
-}
-
-// Живые ссылки. Там, где состав скобок прежний, просим Word обновить поля. Там, где
-// источник исчез, собираем скобки заново и ставим новые поля на нужные закладки.
-async function applyLive(ctx, proxies, jobs) {
-  const work = jobs.map((job) => ({
-    ...job, para: proxies[job.p], want: applyToText(job.text, job.edits),
-    rebuild: job.edits.filter((e) => !e.same).sort((a, b) => b.start - a.start),
-  }));
-
-  // 1. Скобки ищем по знакам «[» и «]»: поиск целой записи может споткнуться о поля
-  const spots = [];
-  for (const w of work) for (const e of w.rebuild) {
-    const open = e.old.slice(0, e.old.indexOf('[') + 1);
-    const close = e.old.slice(e.old.lastIndexOf(']'));
-    const a = w.para.search(query(open), { matchCase: true });
-    const b = w.para.search(query(close), { matchCase: true });
-    a.load('text');
-    b.load('text');
-    spots.push({ w, e, open, close, a, b });
-  }
-  if (spots.length) await ctx.sync();
-  const puts = [];
-  for (const { w, e, open, close, a, b } of spots) {
-    const x = a.items.filter((r) => r.text === open)[occurrence(w.text, open, e.start)];
-    const y = b.items.filter((r) => r.text === close)[occurrence(w.text, close, e.start + e.old.length - close.length)];
-    if (!x || !y) { w.bad = true; continue; }
-    const range = x.expandTo(y);
-    if (!e.new) { range.delete(); continue; }
-    const put = range.insertText(e.new, 'Replace');
-    puts.push({ range: put, text: e.new, marks: e.marks, code: e.code });
-  }
-  if (spots.length) await ctx.sync();
-  await makeFields(ctx, puts.reverse()); // 2. числа снова становятся живыми ссылками
-
-  // 3. Обновляем поля и сверяем каждый абзац с тем, что должно было получиться
-  const refresh = async (list, act) => {
-    for (const w of list) { w.fields = w.para.fields; w.fields.load('code,result/text'); }
-    await ctx.sync();
-    for (const w of list) {
-      const own = new Set(w.edits.flatMap((e) => e.marks || []));
-      w.fields.items.filter((x) => own.has(RE_ANYREF.exec(x.code || '')?.[2])).forEach((x) => act(x, w));
-      w.para.load('text');
-    }
+  // 3. Сверяем каждый абзац с тем, что должно было получиться
+  const wrong = async (list) => {
+    list.forEach((w) => w.para.load('text'));
     await ctx.sync();
     return list.filter((w) => w.para.text !== w.want);
   };
-  let left = await refresh(work.filter((w) => !w.bad), (x) => x.updateResult());
-  if (left.length) {
-    // Word не стал обновлять поле сам: вписываем верное число внутрь поля
-    const number = (w) => {
-      const m = new Map();
-      for (const e of w.edits) if (e.new) [...numberTokens(e.new)].forEach((t, i) => m.set(e.marks[i], t.text));
-      return m;
-    };
-    left = await refresh(left, (x, w) => {
-      const n = number(w).get(RE_ANYREF.exec(x.code)[2]);
-      if (n && x.result.text !== n) x.result.insertText(n, 'Replace');
-    });
+  let left = await wrong(ready);
+  const stale = left.filter((w) => w.fields);
+  if (stale.length && !error) {
+    // Word не стал обновлять поля сам: вписываем верные числа внутрь полей
+    stale.forEach((w) => { w.fields = w.para.fields; w.fields.load('code,result/text'); });
+    await ctx.sync();
+    for (const w of stale) {
+      const number = new Map();
+      for (const e of w.edits) if (e.live && e.new) [...numberTokens(e.new)].forEach((t, i) => number.set(e.marks[i], t.text));
+      for (const x of ownFields(w)) {
+        const n = number.get(RE_ANYREF.exec(x.code)[2]);
+        if (n && x.result.text !== n) x.result.insertText(n, 'Replace');
+      }
+    }
+    left = await wrong(left);
   }
   const bad = [...work.filter((w) => w.bad), ...left];
-  return {
-    done: work.reduce((n, w) => n + (bad.includes(w) ? 0 : w.edits.length), 0),
-    failed: bad.flatMap((w) => w.edits.map((e) => ({ ...e, p: w.p }))),
-  };
+  failed.push(...bad.flatMap((w) => w.edits.map((e) => ({ ...e, p: w.p }))));
+  if (error && bad.length === work.length) throw error;
+  onProgress(1);
+  return { done: work.reduce((n, w) => n + (bad.includes(w) ? 0 : w.edits.length), 0), failed, tracking: !!tracking };
+});
+
+// Поля абзаца, которые ведут на источники из его правок
+const ownFields = (w) => {
+  if (!w.fields) return [];
+  const own = new Set(w.edits.flatMap((e) => e.marks || []));
+  return w.fields.items.filter((x) => own.has(RE_ANYREF.exec(x.code || '')?.[2]));
+};
+
+// Где в абзаце стоит правка. find() ставит поиск в очередь, locate() отвечает после sync()
+function spot(text, e, find) {
+  const pick = (hits, needle, at) => hits.items.filter((r) => r.text === needle)[occurrence(text, needle, at)];
+  if (e.live) {
+    // Скобки ищем по знакам «[» и «]»: поиск целой записи может споткнуться о поля
+    const open = e.old.slice(0, e.old.indexOf('[') + 1);
+    const close = e.old.slice(e.old.lastIndexOf(']'));
+    const a = find(open);
+    const b = find(close);
+    return { e, locate() {
+      const x = pick(a, open, e.start);
+      const y = pick(b, close, e.start + e.old.length - close.length);
+      return x && y && x.expandTo(y);
+    } };
+  }
+  if (e.old) { const hits = find(e.old); return { e, locate: () => pick(hits, e.old, e.start) }; }
+  if (!e.start) return { e, locate: () => ({ insertText: (t) => find.para.insertText(t, 'Start') }) };
+  const at = Math.max(0, e.start - 40);
+  const needle = text.slice(at, e.start);
+  const hits = find(needle);
+  return { e, locate: () => { const r = pick(hits, needle, at); return r && { insertText: (t) => r.insertText(t, 'End') }; } };
 }
+
+// Запись вида «[4; 6]», где каждый номер – живая ссылка на закладку источника.
+// Сначала ставим метки, потом заменяем их полями: так хватает одного запроса.
+function putLinks(range, text, marks, code) {
+  const tokens = [...numberTokens(text)];
+  let draft = text;
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    if (marks[i]) draft = `${draft.slice(0, tokens[i].start)}x${i}x${draft.slice(tokens[i].start + tokens[i].text.length)}`;
+  }
+  const put = range.insertText(draft, 'Replace');
+  const tail = (code || '').replace(RE_ANYREF, '').trim() || '\\n \\h \\t';
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    if (marks[i]) put.search(`x${i}x`, { matchCase: true }).getFirst().insertField('Replace', 'Ref', `${marks[i]} ${tail}`, false);
+  }
+  return put;
+}
+
+// Отменяет последний шаг в Word
+export const undoLast = () => Word.run(async (ctx) => {
+  ctx.document.undo(1);
+  await ctx.sync();
+});
 
 export const jump = (p, text, start, raw) => Word.run(async (ctx) => {
   const { paras, proxies } = await load(ctx);
@@ -339,13 +286,14 @@ export const insertCitation = (n, links = null, usual = ', ') => Word.run(async 
   const text = before.text;
 
   const finish = async (range, mark) => {
+    let put;
     if (links) {
       const marks = [...numberTokens(mark)].map((t) => links.mark(Number(t.text)));
       const i = [...numberTokens(mark)].findIndex((t) => Number(t.text) === n);
       if (!marks[i]) marks[i] = await addBookmark(ctx, links.entry(n));
-      await makeFields(ctx, [{ range, text: mark, marks, code: links.code }]);
-    }
-    range.select('End');
+      put = putLinks(range, mark, marks, links.code);
+    } else put = range.insertText(mark, 'Replace');
+    put.select('End');
     await ctx.sync();
     return { mark };
   };
@@ -362,12 +310,12 @@ export const insertCitation = (n, links = null, usual = ', ') => Word.run(async 
     await ctx.sync();
     if (a.items.length && b.items.length) {
       const old = a.items[a.items.length - 1].expandTo(b.items[b.items.length - 1]);
-      return finish(old.insertText(joined, 'Replace'), joined);
+      return finish(old, joined);
     }
   }
   const mark = `[${n}]`;
-  if (text && !/[\s\u00a0(«]$/.test(text)) at.insertText(' ', 'Start');
-  return finish(at.getRange('End').insertText(mark, 'End'), mark);
+  if (text && !/[\s\u00a0(«]$/.test(text)) return finish(at.insertText(' ', 'End').getRange('End'), mark);
+  return finish(at, mark);
 });
 
 // У нового источника закладки ещё нет: ставим свою
@@ -395,20 +343,65 @@ export const saveMemory = (data) => new Promise((ok) => {
 
 // ---------- Слежение ----------
 
+// onChange(true) – правка могла задеть список или ссылки; onChange(false) – обычный набор текста
 export async function watch(onChange) {
   let live = false;
+  let heard = false;
   if (api('1.6')) {
+    // Удаление строки Word часто показывает как правку соседнего абзаца,
+    // поэтому смотрим, что это за абзац: запись списка, ссылка или простой текст
+    const ids = new Set();
+    let timer;
+    const look = async () => {
+      const list = [...ids].slice(0, 30);
+      ids.clear();
+      let matters = true;
+      try {
+        matters = await Word.run(async (ctx) => {
+          const got = list.map((id) => ctx.document.getParagraphByUniqueLocalId(id));
+          got.forEach((p) => p.load('text,isListItem'));
+          await ctx.sync();
+          return got.some((p) => p.isListItem || !p.text.trim() || RE_MAYBE.test(p.text) || /^\s*\[?\d{1,4}[\].)]/.test(p.text));
+        });
+      } catch { /* абзаца уже нет: значит, что-то удалили */ }
+      onChange(matters);
+    };
+    const now = async () => { heard = true; onChange(true); };
+    const later = async (e) => {
+      heard = true;
+      (e?.uniqueLocalIds || []).forEach((id) => ids.add(id));
+      clearTimeout(timer);
+      timer = setTimeout(look, 500);
+    };
     try {
       await Word.run(async (ctx) => {
-        const fire = async () => { onChange(); };
-        ctx.document.onParagraphAdded.add(fire);
-        ctx.document.onParagraphChanged.add(fire);
-        ctx.document.onParagraphDeleted.add(fire);
+        ctx.document.onParagraphAdded.add(now);
+        ctx.document.onParagraphChanged.add(later);
+        ctx.document.onParagraphDeleted.add(now);
         await ctx.sync();
       });
       live = true;
     } catch { /* останется опрос по таймеру */ }
   }
-  setInterval(onChange, live ? 20000 : 5000);
+  // О части правок Word не сообщает. Время от времени сверяем только текст: это быстро
+  let last = null;
+  let busy = false;
+  setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const text = await Word.run(async (ctx) => {
+        const { body } = ctx.document;
+        // body.text отдаёт большой документ не целиком
+        const now = api('1.4') ? body.getReviewedText('Current') : body.load('text');
+        await ctx.sync();
+        return api('1.4') ? now.value : body.text;
+      });
+      // Событие могло прийти, когда Word ещё не закончил правку, поэтому сверяемся и после событий
+      if (last !== null && text !== last) onChange(!heard);
+      last = text;
+      heard = false;
+    } catch { /* Word занят, проверим в следующий раз */ } finally { busy = false; }
+  }, live ? 15000 : 5000);
   return live;
 }

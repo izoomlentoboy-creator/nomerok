@@ -1,6 +1,11 @@
 // Подставляет адрес страницы в манифест и собирает установщики.
 // node tools/build.mjs имя.github.io/nomerok
-import { readFileSync, writeFileSync, chmodSync } from 'node:fs';
+import { readFileSync, writeFileSync, chmodSync, mkdtempSync, copyFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const host = (process.argv[2] || '').replace(/^https:\/\//, '').replace(/\/$/, '');
 if (!/^[\w.-]+(\/[\w.-]+)*$/.test(host)) { console.error('Укажите адрес: node tools/build.mjs имя.github.io/nomerok'); process.exit(1); }
@@ -19,4 +24,18 @@ write('docs/manifest.xml', manifest);
 const fill = (p) => read(`tools/${p}`).replaceAll('{{HOST}}', host).replaceAll('{{ID}}', id).replace('{{MANIFEST}}', () => manifest.trim());
 for (const f of ['install-mac.command', 'uninstall-mac.command']) write(`docs/install/${f}`, fill(f), 0o755);
 for (const f of ['install-windows.cmd', 'uninstall-windows.cmd']) write(`docs/install/${f}`, fill(f).replace(/\r?\n/g, '\r\n'));
+// Версия в адресах файлов: Word не смешает старые файлы из кэша с новыми
+const parts = ['docs/index.html', 'docs/app.js', 'docs/word.js', 'docs/engine.js', 'docs/style.css'];
+const plain = (p) => read(p).replace(/\?v=[0-9a-f]+/g, '');
+const v = createHash('sha256').update(parts.map(plain).join('\0')).digest('hex').slice(0, 8);
+for (const p of parts.slice(0, 3)) write(p, plain(p).replace(/(["'])((?:\.\/)?(?:app|word|engine|style)\.(?:js|css))\1/g, `$1$2?v=${v}$1`));
+
+// Для Mac – архив: в нём у файла сохраняется право на запуск
+const pack = mkdtempSync(join(tmpdir(), 'nomerok-'));
+copyFileSync(new URL('docs/install/install-mac.command', root), join(pack, 'Номерок.command'));
+chmodSync(join(pack, 'Номерок.command'), 0o755);
+const zip = fileURLToPath(new URL('docs/install/nomerok-mac.zip', root));
+rmSync(zip, { force: true });
+execFileSync('zip', ['-qX', zip, 'Номерок.command'], { cwd: pack });
+
 console.log(`Готово: https://${host}/, номер надстройки ${id}`);

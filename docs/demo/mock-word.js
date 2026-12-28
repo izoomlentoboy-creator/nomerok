@@ -50,6 +50,7 @@ export function createWord({ paras, notes = [], fields = [], settings = {}, sets
       this.ctx.queue.push(this);
       return this;
     }
+    getFirst() { if (!this.list?.length) throw new Error('ItemNotFound'); return this.list[0]; }
     get(name) {
       if (!(name in this.vals)) throw new Error(`Свойство ${name} не загружено`);
       return this.vals[name];
@@ -151,6 +152,20 @@ export function createWord({ paras, notes = [], fields = [], settings = {}, sets
   }
   expose(Para, ['text', 'isListItem', 'outlineLevel', 'style']);
 
+  // Отмена: одна запись на каждый запрос, который что-то изменил
+  const snap = () => {
+    const list = model.paras.map((p) => ({ p, text: p.text, flds: (p.flds || []).map((f) => ({ ...f })), marks: [...(p.marks || [])] }));
+    return { list, key: JSON.stringify(list.map(({ text, flds, marks }) => [text, flds, marks])) };
+  };
+  const steps = [];
+  let saved = snap();
+  let undone = false;
+  model.steps = steps;
+  const restore = (x) => {
+    undone = true;
+    model.paras.splice(0, model.paras.length, ...x.list.map(({ p, text, flds, marks }) => Object.assign(p, { text, flds: flds.map((f) => ({ ...f })), marks: [...marks] })));
+  };
+
   const run = async (fn) => {
     const ctx = { queue: [], after: [], track: null };
     const doc = new Obj(ctx);
@@ -163,6 +178,9 @@ export function createWord({ paras, notes = [], fields = [], settings = {}, sets
       get endnotes() { return noteList([]); },
       get fields() { return new List(ctx, [...model.fields.map((f) => ({ flush() {}, ...f })), ...model.paras.flatMap((p) => (p.flds || []).map((f) => new Field(ctx, p, f)))]); },
     };
+    doc.body.getTrackedChanges = () => new List(ctx, model.paras.filter((p) => p.struck).map(() => ({ flush() {}, type: 'Deleted' })));
+    doc.undo = () => { const x = steps.pop(); if (x) restore(x); };
+    doc.body.getReviewedText = () => { const r = { value: undefined }; ctx.after.push(() => { r.value = model.paras.map((p) => p.text).join('\n'); }); return r; };
     doc.getSelection = () => {
       const s = model.selection;
       if (!s.para) throw new Error('Нет выделения');
@@ -173,6 +191,9 @@ export function createWord({ paras, notes = [], fields = [], settings = {}, sets
     ctx.sync = async () => {
       model.syncs++;
       await null;
+      const now = snap();
+      if (now.key !== saved.key) { if (!undone) steps.push(saved); saved = now; }
+      undone = false;
       ctx.queue.splice(0).forEach((o) => o.flush());
       ctx.after.splice(0).forEach((f) => f());
     };
@@ -187,7 +208,7 @@ export function createWord({ paras, notes = [], fields = [], settings = {}, sets
   const Office = {
     onReady: (f) => f?.({ host: 'Word' }),
     context: {
-      requirements: { isSetSupported: (_, v) => Number(v) <= sets },
+      requirements: { isSetSupported: (name, v) => (name === 'WordApi' ? Number(v) <= sets : sets >= 1.6) },
       document: { settings: {
         get: (k) => model.settings[k] ?? null,
         set: (k, v) => { model.settings[k] = v; },
