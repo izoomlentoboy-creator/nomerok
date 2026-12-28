@@ -21,10 +21,15 @@ if [ ! -d "$HOME/Library/Containers/com.microsoft.Word" ]; then
   finish 1
 fi
 
-mkdir -p "$DIR" 2>/dev/null
-cat > "$FILE" 2>/dev/null <<'XML'
+# Сначала готовим папку у себя, потом кладём её в Word
+READY="$(mktemp -d)/Номерок"
+mkdir -p "$READY/wef"
+cat > "$READY/wef/nomerok.xml" <<'XML'
 {{MANIFEST}}
 XML
+
+mkdir -p "$DIR" 2>/dev/null
+cp "$READY/wef/nomerok.xml" "$FILE" 2>/dev/null
 
 if grep -q "{{ID}}" "$FILE" 2>/dev/null; then
   echo "УСТАНОВЛЕНО."
@@ -38,8 +43,13 @@ if grep -q "{{ID}}" "$FILE" 2>/dev/null; then
   finish 0
 fi
 
-echo "НЕ УСТАНОВЛЕНО: macOS не разрешила записать файл в папку Word."
-echo "Запустите установку ещё раз и нажмите «Разрешить»."
-echo "Если вопрос не появляется: «Системные настройки», «Конфиденциальность и безопасность»,"
-echo "«Файлы и папки», «Терминал», включите доступ к данным других приложений."
+echo "НУЖЕН ОДИН ШАГ ОТ ВАС: macOS не пускает Терминал в папку Word, но Finder туда пускает."
+echo
+echo "Сейчас откроются два окна Finder: «Номерок» с папкой wef и «Documents»."
+echo "  1. Перетащите папку wef в окно «Documents»."
+echo "  2. Сохраните документы, нажмите в Word Cmd+Q и откройте его снова."
+echo "  3. В Word: «Главная», «Надстройки», «Номерок»."
+open "$(dirname "$DIR")"
+sleep 1
+open "$READY"
 finish 1
