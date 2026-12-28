@@ -10,6 +10,16 @@ $env:NOMEROK_TEST = '1'
 $bad = 0
 function Check($name, $ok) { if ($ok) { "  да   $name" } else { "  НЕТ  $name"; $script:bad++ } }
 function Run($file) { $o = cmd /c "`"$file`" <nul 2>&1" | Out-String; $script:code = $LASTEXITCODE; $o }
+# Запускаем так же, как человек: копия на «флешке», русское имя с пробелами
+$stick = "$env:TEMP\Флешка моя"
+New-Item -ItemType Directory -Force $stick | Out-Null
+$src = $cmd
+$cmd = "$stick\Номерок для Windows.cmd"
+Copy-Item $src $cmd
+function Same($file) {
+  $flat = { param($f) $x = New-Object Xml; $x.Load($f); $x.OuterXml }
+  (& $flat $file) -ceq (& $flat (Resolve-Path 'docs/manifest.xml').Path)
+}
 function Value() { (Get-ItemProperty $key -ErrorAction SilentlyContinue).$id }
 
 # Страница публикуется с задержкой: ждём пробный документ
@@ -25,7 +35,7 @@ $dir = "$env:LOCALAPPDATA\Nomerok"
 Check 'код 0' ($code -eq 0)
 Check 'написано УСТАНОВЛЕНО' ($o -match '(?<!НЕ )УСТАНОВЛЕНО\.')
 Check 'запись в реестре ведёт на файл' ((Value) -eq "$dir\manifest.xml" -and (Test-Path "$dir\manifest.xml"))
-Check 'манифест совпадает' ((Get-Content -Raw -Encoding UTF8 "$dir\manifest.xml").Contains($id))
+Check 'манифест совпадает' (Same "$dir\manifest.xml")
 Check 'пробный документ скачан' ((Get-Item "$dir\Nomerok.docx" -ErrorAction SilentlyContinue).Length -eq $want)
 Check 'нет ошибок cmd' ($o -notmatch 'is not recognized|cannot find|unexpected')
 
@@ -47,14 +57,24 @@ $env:LOCALAPPDATA = $was
 '4. Word открыт: установщик ждёт'
 Copy-Item "$env:SystemRoot\System32\PING.EXE" "$env:TEMP\WINWORD.EXE"
 $w = Start-Process "$env:TEMP\WINWORD.EXE" '-n 12 127.0.0.1' -PassThru -WindowStyle Hidden
+$pull = Start-Job { Start-Sleep 5; Remove-Item $args[0] } -ArgumentList $cmd
 $o = Run $cmd; $o
+Check 'флешку вынули во время ожидания' (-not (Test-Path $cmd) -and $code -eq 0 -and $o -match 'Открываю Word')
 Check 'просит закрыть Word' ($o -match 'закройте Word')
 Check 'дождался закрытия' ($w.HasExited)
 Run $off | Out-Null
 
-'5. Нет сайта'
+'5. Нет интернета'
 $broken = "$env:TEMP\broken.cmd"
-[IO.File]::WriteAllText($broken, $text.Replace($site, 'https://127.0.0.1:9'), (New-Object Text.UTF8Encoding $false))
+$utf = New-Object Text.UTF8Encoding $false
+[IO.File]::WriteAllText($broken, $text.Replace("SITE=$site", 'SITE=https://127.0.0.1:9'), $utf)
+$o = Run $broken; $o
+Check 'всё равно установлено' ($code -eq 0 -and (Value) -and (Same "$dir\manifest.xml"))
+Check 'сказано про интернет' ($o -match 'Интернета сейчас нет')
+Run $off | Out-Null
+
+'6. Файл скопирован не до конца'
+[IO.File]::WriteAllText($broken, $text.Substring(0, $text.IndexOf('<?xml')), $utf)
 $o = Run $broken; $o
 Check 'написано НЕ УСТАНОВЛЕНО, код 1' ($code -eq 1 -and $o -match 'НЕ УСТАНОВЛЕНО')
 Check 'записи нет' (-not (Value))

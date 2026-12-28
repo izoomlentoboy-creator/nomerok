@@ -23,7 +23,15 @@ write('docs/manifest.xml', manifest);
 
 const fill = (p) => read(`tools/${p}`).replaceAll('{{HOST}}', host).replaceAll('{{ID}}', id).replace('{{MANIFEST}}', () => manifest.trim());
 for (const f of ['install-mac.command', 'uninstall-mac.command']) write(`docs/install/${f}`, fill(f), 0o755);
-for (const f of ['install-windows.cmd', 'uninstall-windows.cmd']) write(`docs/install/${f}`, fill(f).replace(/\r?\n/g, '\r\n'));
+// Файл для Windows несёт описание надстройки в себе: каждая строка начинается с «<», по этому знаку установщик их и находит
+const lines = manifest.trim().replace(/\n\s+(?!<)(?=\S)/g, ' ').replace(/\n\s+/g, '\n');
+if (lines.split('\n').some((l) => l[0] !== '<')) throw new Error('В манифесте есть строка, которая начинается не с «<»');
+for (const f of ['install-windows.cmd', 'uninstall-windows.cmd']) {
+  const s = fill(f).replace('{{MANIFEST_LINES}}', () => lines).replace(/\r?\n/g, '\r\n');
+  write(`docs/install/${f}`, s);
+  // Копия под рукой: её удобно переносить на флешке
+  if (f === 'install-windows.cmd') write('Номерок для Windows.cmd', s);
+}
 // Версия в адресах файлов: Word не смешает старые файлы из кэша с новыми
 const parts = ['docs/index.html', 'docs/app.js', 'docs/word.js', 'docs/engine.js', 'docs/style.css'];
 const plain = (p) => read(p).replace(/\?v=[0-9a-f]+/g, '');
