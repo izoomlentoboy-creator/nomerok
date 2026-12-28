@@ -2,7 +2,7 @@
 name: Установка на Windows
 on:
   push:
-    paths: ['docs/install/**', 'docs/manifest.xml', 'tests/windows.ps1', '.github/workflows/windows.yml']
+    paths: ['docs/install/**', 'tests/windows.ps1', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read

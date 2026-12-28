@@ -3,28 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Номерок</title>
+<title>Номерок для Word</title>
 <link rel="icon" href="icons/icon-32.png">
-<link rel="stylesheet" href="style.css?v=3fbdd9d6">
+<style>
+  :root { color-scheme: light dark; --soft: light-dark(#5d6675, #a5adb9); --line: light-dark(#dfe3e9, #3a3d42); }
+  body { margin: 0 auto; max-width: 620px; padding: 48px 20px 64px; font: 17px/1.55 "Segoe UI", -apple-system, system-ui, sans-serif; background: light-dark(#fff, #1f1f1f); color: light-dark(#1f2530, #eceef1); }
+  h1 { font-size: 32px; line-height: 1.2; margin: 0 0 12px; }
+  h2 { font-size: 20px; margin: 0 0 12px; }
+  p { margin: 0 0 14px; }
+  section { border-top: 1px solid var(--line); margin-top: 32px; padding-top: 28px; }
+  .get { display: inline-block; padding: 12px 20px; border-radius: 8px; background: #f0c75e; color: #3b2b00; font-weight: 600; text-decoration: none; }
+  .get:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+  .soft { color: var(--soft); font-size: 15px; }
+</style>
 </head>
 <body>
-<main id="state" aria-live="polite"><h1>Читаю документ</h1><p class="soft">Если надпись не меняется дольше минуты, проверьте интернет и откройте панель заново.</p></main>
-<section id="insert" hidden>
-  <label for="q">Вставить ссылку</label>
-  <input id="q" type="search" placeholder="Фамилия или слово из названия" autocomplete="off" spellcheck="false">
-  <div id="found"></div>
+<h1>Номерок</h1>
+<p>Программа для Word. Когда вы удаляете, добавляете или переставляете источник в списке литературы, она исправляет номера ссылок в тексте.</p>
+<p>Ставится один раз и работает во всех документах без интернета.</p>
+<section>
+  <h2>Windows</h2>
+  <p><a class="get" href="install/nomerok-windows.zip" download>Скачать для Windows</a></p>
+  <p>Распакуйте архив и откройте файл «УСТАНОВИТЬ».</p>
+  <p class="soft">Если Windows остановит запуск, нажмите «Подробнее», затем «Выполнить в любом случае»: подписи издателя у файла нет.</p>
 </section>
-<section id="check" hidden></section>
-<section id="prior" hidden></section>
-<p id="toast" role="status" hidden></p>
-<script>
-  // Демонстрация работает без Word: вместо него – страница demo/
-  if (new URLSearchParams(location.search).has('demo') && window.parent !== window) {
-    window.Word = window.parent.DemoWord; window.Office = window.parent.DemoOffice;
-    document.write('<script type="module" src="app.js?v=3fbdd9d6"><\/script>');
-  } else {
-    document.write('<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"><\/script><script type="module" src="app.js?v=3fbdd9d6"><\/script>');
-  }
-</script>
+<section>
+  <h2>Mac</h2>
+  <p><a class="get" href="install/nomerok-mac.zip" download>Скачать для Mac</a></p>
+  <p>Распакуйте архив и откройте файл «Установить».</p>
+  <p class="soft">Если macOS остановит запуск, откройте «Системные настройки», «Конфиденциальность и безопасность» и нажмите «Всё равно открыть».</p>
+</section>
 </body>
 </html>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as E from '../docs/engine.js';
+import * as E from './engine.js';
 import { source, para, doc, range, run } from './helpers.mjs';
 
 const all = range(1, 120);

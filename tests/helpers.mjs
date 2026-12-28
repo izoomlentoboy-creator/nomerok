@@ -1,4 +1,5 @@
-import * as E from '../docs/engine.js';
+import fs from 'node:fs';
+import * as E from './engine.js';
 
 const NAMES = ['Абрамов', 'Беляев', 'Власова', 'Громов', 'Дёмина', 'Егоров', 'Жданов', 'Зимин', 'Ильина', 'Карпов', 'Лосев', 'Маслова', 'Носов', 'Орлова', 'Павлов', 'Рыбина', 'Смирнов', 'Титов', 'Уваров', 'Фомина'];
 const TOPICS = ['нагрузка', 'давление', 'дыхание', 'кровоток', 'питание', 'движение', 'сон', 'возраст', 'обмен', 'рост', 'осанка', 'зрение', 'слух'];
@@ -29,5 +30,7 @@ export function run(before, after, opts = {}) {
   const b = E.analyse(after);
   const plan = E.buildPlan(base, b.bib, b.cites, after, opts);
   const text = after.map((p, i) => E.applyToText(p.text, plan.edits.filter((e) => e.p === i)));
+  // те же случаи потом повторяет template.test.mjs на программе для Word
+  if (process.env.CASES && !Object.keys(opts).length) fs.appendFileSync(process.env.CASES, JSON.stringify({ before, after, text, empties: plan.empties, n: plan.edits.length }) + '\n');
   return { plan, text, base, a, b };
 }

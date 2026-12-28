@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import * as E from '../docs/engine.js';
+import * as E from './engine.js';
 
 const dir = new URL('../Примеры/', import.meta.url).pathname;
 const PY = `

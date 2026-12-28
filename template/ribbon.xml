@@ -1,0 +1,7 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="NMain.RibbonLoaded"><ribbon><tabs><tab idMso="TabHome">
+<group id="nomerokGroup" label="Номерок">
+<button id="nomerokFix" size="large" label="Исправить номера" image="tag" onAction="NMain.FixClick" screentip="Исправить номера ссылок"/>
+<button id="nomerokInsert" label="Вставить ссылку" imageMso="CitationInsert" onAction="NMain.InsertClick" screentip="Вставить ссылку на источник"/>
+<button id="nomerokStory" label="История" imageMso="ReviewShowRevisionsInline" onAction="NMain.StoryClick" screentip="Удалённые и добавленные источники, исправления"/>
+</group>
+</tab></tabs></ribbon></customUI>

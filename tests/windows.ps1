@@ -1,83 +1,100 @@
 ﻿$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$cmd = (Resolve-Path 'docs/install/install-windows.cmd').Path
-$off = (Resolve-Path 'docs/install/uninstall-windows.cmd').Path
-$key = 'HKCU:\Software\Microsoft\Office\16.0\WEF\Developer'
-$text = [IO.File]::ReadAllText($cmd)
-$id = [regex]::Match($text, '/v "([0-9a-f-]{36})"').Groups[1].Value
-$site = [regex]::Match($text, 'SITE=(https://[^"]+)').Groups[1].Value
 $env:NOMEROK_TEST = '1'
 $bad = 0
 function Check($name, $ok) { if ($ok) { "  да   $name" } else { "  НЕТ  $name"; $script:bad++ } }
 function Run($file) { $o = cmd /c "`"$file`" <nul 2>&1" | Out-String; $script:code = $LASTEXITCODE; $o }
-# Запускаем так же, как человек: копия на «флешке», русское имя с пробелами
-$stick = "$env:TEMP\Флешка моя"
-New-Item -ItemType Directory -Force $stick | Out-Null
-$src = $cmd
-$cmd = "$stick\Номерок для Windows.cmd"
-Copy-Item $src $cmd
-function Same($file) {
-  $flat = { param($f) $x = New-Object Xml; $x.Load($f); $x.OuterXml }
-  (& $flat $file) -ceq (& $flat (Resolve-Path 'docs/manifest.xml').Path)
-}
-function Value() { (Get-ItemProperty $key -ErrorAction SilentlyContinue).$id }
+function Same($a, $b) { (Test-Path $a) -and (Get-FileHash $a).Hash -eq (Get-FileHash $b).Hash }
+$word = 'HKCU:\Software\Microsoft\Office\16.0'
+$dotm = (Resolve-Path 'docs/install/Nomerok.dotm').Path
+$off = (Resolve-Path 'docs/install/uninstall-windows.cmd').Path
 
-# Страница публикуется с задержкой: ждём пробный документ
-$want = (Get-Item 'docs/install/start.docx').Length
-for ($i = 0; $i -lt 40; $i++) {
-  try { if ((Invoke-WebRequest -UseBasicParsing "$site/install/start.docx?$i").RawContentLength -eq $want) { break } } catch { }
-  Start-Sleep 10
-}
+# Запускаем так же, как человек: папка из архива на «флешке», в пути русские буквы и пробелы
+$stick = "$env:TEMP\Флешка моя"
+Remove-Item $stick -Recurse -Force -ErrorAction SilentlyContinue
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path 'docs/install/nomerok-windows.zip').Path, $stick, [Text.Encoding]::UTF8)
+$cmd = "$stick\Номерок для Windows\УСТАНОВИТЬ.cmd"
+$src = "$stick\Номерок для Windows\Nomerok.dotm"
+Check 'в архиве установщик и шаблон' ((Test-Path $cmd) -and (Same $src $dotm))
+$dst = "$env:APPDATA\Microsoft\Word\STARTUP\Nomerok.dotm"
 
 '1. Обычная установка'
+Set-Content $src -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+New-Item -Force "$word\WEF\Developer" | Out-Null
+Set-ItemProperty "$word\WEF\Developer" '7c39df68-488b-42bb-999b-27db6df517c5' 'x'
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Nomerok" | Out-Null
+Set-Content "$env:LOCALAPPDATA\Nomerok\manifest.xml" 'x'
 $o = Run $cmd; $o
-$dir = "$env:LOCALAPPDATA\Nomerok"
 Check 'код 0' ($code -eq 0)
 Check 'написано УСТАНОВЛЕНО' ($o -match '(?<!НЕ )УСТАНОВЛЕНО\.')
-Check 'запись в реестре ведёт на файл' ((Value) -eq "$dir\manifest.xml" -and (Test-Path "$dir\manifest.xml"))
-Check 'манифест совпадает' (Same "$dir\manifest.xml")
-Check 'пробный документ скачан' ((Get-Item "$dir\Nomerok.docx" -ErrorAction SilentlyContinue).Length -eq $want)
-Check 'нет ошибок cmd' ($o -notmatch 'is not recognized|cannot find|unexpected')
+Check 'шаблон на месте, байт в байт' (Same $dst $dotm)
+Check 'пометки «из интернета» нет' (-not (Get-Item $dst -Stream Zone.Identifier -ErrorAction SilentlyContinue))
+Check 'защищён от записи' ((Get-Item $dst).IsReadOnly)
+Check 'прежняя надстройка убрана' (-not (Get-ItemProperty "$word\WEF\Developer").'7c39df68-488b-42bb-999b-27db6df517c5' -and -not (Test-Path "$env:LOCALAPPDATA\Nomerok"))
+Check 'нет ошибок cmd' ($o -notmatch 'is not recognized|cannot find|unexpected|syntax')
 
-'2. Удаление'
-$o = Run $off; $o
-Check 'записи нет' (-not (Value))
-Check 'папки нет' (-not (Test-Path $dir))
-
-'3. Русское имя пользователя'
-$was = $env:LOCALAPPDATA
-$env:LOCALAPPDATA = "$env:TEMP\Мария О'Нил"
+'2. Повторная установка поверх старой'
+Set-ItemProperty $dst IsReadOnly $false
+Set-Content $dst 'старое'
+Set-ItemProperty $dst IsReadOnly $true
 $o = Run $cmd
-Check 'установлено' ($code -eq 0 -and (Value) -eq "$env:LOCALAPPDATA\Nomerok\manifest.xml")
-Check 'файлы на месте' ((Test-Path "$env:LOCALAPPDATA\Nomerok\manifest.xml") -and (Test-Path "$env:LOCALAPPDATA\Nomerok\Nomerok.docx"))
-$o = Run $off
-Check 'удалено' (-not (Value) -and -not (Test-Path "$env:LOCALAPPDATA\Nomerok"))
-$env:LOCALAPPDATA = $was
+Check 'обновлено' ($code -eq 0 -and (Same $dst $dotm))
 
-'4. Word открыт: установщик ждёт'
+'3. Файл занят открытым Word: установщик ждёт, потом флешку вынимают'
+Set-ItemProperty $dst IsReadOnly $false
+Set-Content $dst 'старое'
 Copy-Item "$env:SystemRoot\System32\PING.EXE" "$env:TEMP\WINWORD.EXE"
-$w = Start-Process "$env:TEMP\WINWORD.EXE" '-n 12 127.0.0.1' -PassThru -WindowStyle Hidden
-$pull = Start-Job { Start-Sleep 5; Remove-Item $args[0] } -ArgumentList $cmd
+$w = Start-Process "$env:TEMP\WINWORD.EXE" '-n 40 127.0.0.1' -PassThru -WindowStyle Hidden
+$hold = Start-Job { $f = [IO.File]::Open($args[0], 'Open', 'Read', 'Read'); Set-Content $args[1] 'x'; Start-Sleep 6; $f.Close() } -ArgumentList $dst, "$env:TEMP\held"
+while (-not (Test-Path "$env:TEMP\held")) { Start-Sleep -Milliseconds 100 }
 $o = Run $cmd; $o
-Check 'флешку вынули во время ожидания' (-not (Test-Path $cmd) -and $code -eq 0 -and $o -match 'Открываю Word' -and $o -notmatch 'cannot be found')
-Check 'просит закрыть Word' ($o -match 'закройте Word')
-Check 'дождался закрытия' ($w.HasExited)
-Run $off | Out-Null
+Check 'просит закрыть Word один раз' ([regex]::Matches($o, 'закройте Word\.').Count -eq 1)
+Check 'дождался и установил' ($code -eq 0 -and (Same $dst $dotm))
+Check 'просит открыть Word снова' ($o -match 'Закройте Word и откройте снова')
+Stop-Process -Id $w.Id -ErrorAction SilentlyContinue
 
-'5. Нет интернета'
-$broken = "$env:TEMP\broken.cmd"
-$utf = New-Object Text.UTF8Encoding $false
-[IO.File]::WriteAllText($broken, $text.Replace("SITE=$site", 'SITE=https://127.0.0.1:9'), $utf)
-$o = Run $broken; $o
-Check 'всё равно установлено' ($code -eq 0 -and (Value) -and (Same "$dir\manifest.xml"))
-Check 'сказано про интернет' ($o -match 'Интернета сейчас нет')
-Run $off | Out-Null
+'4. Русское имя пользователя, папки Word ещё нет'
+$was = $env:APPDATA
+$env:APPDATA = "$env:TEMP\Мария О'Нил (дом)"
+$o = Run $cmd; $o
+Check 'установлено' ($code -eq 0 -and (Same "$env:APPDATA\Microsoft\Word\STARTUP\Nomerok.dotm" $dotm))
+$o = Run $off; $o
+Check 'удалено' (-not (Test-Path "$env:APPDATA\Microsoft\Word\STARTUP\Nomerok.dotm") -and $o -match 'удалён')
+$env:APPDATA = $was
 
-'6. Файл скопирован не до конца'
-[IO.File]::WriteAllText($broken, $text.Substring(0, $text.IndexOf('<?xml')), $utf)
-$o = Run $broken; $o
-Check 'написано НЕ УСТАНОВЛЕНО, код 1' ($code -eq 1 -and $o -match 'НЕ УСТАНОВЛЕНО')
-Check 'записи нет' (-not (Value))
+'5. В Word указана своя папка автозагрузки'
+New-Item -Force "$word\Word\Options" | Out-Null
+New-ItemProperty "$word\Word\Options" 'STARTUP-PATH' -PropertyType ExpandString -Value '%TEMP%\Моя автозагрузка\' | Out-Null
+$o = Run $cmd; $o
+Check 'шаблон и там' ($code -eq 0 -and (Same "$env:TEMP\Моя автозагрузка\Nomerok.dotm" $dotm) -and (Same $dst $dotm))
+Remove-ItemProperty "$word\Word\Options" 'STARTUP-PATH'
+
+'6. Папка недоступна для записи'
+Set-Content "$env:TEMP\файл" 'x'
+$env:APPDATA = "$env:TEMP\файл"
+$o = Run $cmd; $o
+Check 'написано НЕ УСТАНОВЛЕНО, код 1' ($code -eq 1 -and $o -match 'НЕ УСТАНОВЛЕНО: Windows')
+$env:APPDATA = $was
+
+'7. Скопирован только установщик'
+New-Item -ItemType Directory -Force "$env:TEMP\один" | Out-Null
+Copy-Item $cmd "$env:TEMP\один\УСТАНОВИТЬ.cmd"
+$o = Run "$env:TEMP\один\УСТАНОВИТЬ.cmd"; $o
+Check 'просит папку целиком, код 1' ($code -eq 1 -and $o -match 'целиком')
+
+'8. Флешку вынули сразу после «УСТАНОВЛЕНО»'
+$env:NOMEROK_TEST = ''
+$i = New-Object Diagnostics.ProcessStartInfo 'cmd.exe', "/c `"`"$cmd`"`""
+$i.UseShellExecute = $false; $i.RedirectStandardInput = $true; $i.RedirectStandardOutput = $true; $i.RedirectStandardError = $true
+$i.StandardOutputEncoding = [Text.Encoding]::UTF8
+$p = [Diagnostics.Process]::Start($i)
+while (($line = $p.StandardOutput.ReadLine()) -ne $null) { if ($line -match 'УСТАНОВЛЕНО') { break } }
+Start-Sleep 2
+Remove-Item $stick -Recurse -Force
+$p.StandardInput.WriteLine()
+$rest = $p.StandardOutput.ReadToEnd() + $p.StandardError.ReadToEnd(); $p.WaitForExit(); $rest
+Check 'закончил без ошибок' ($p.ExitCode -eq 0 -and $rest -match 'Откройте Word' -and $rest -notmatch 'cannot be found')
 
 if ($bad) { "Не прошло: $bad"; exit 1 }
 'Всё прошло'

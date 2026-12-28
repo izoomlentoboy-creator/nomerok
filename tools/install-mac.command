@@ -1,8 +1,10 @@
 #!/bin/bash
-# Установка «Номерка» для Word на Mac: кладёт один файл в папку надстроек Word.
+# Установка «Номерка» для Word на Mac: кладёт шаблон в папку автозагрузки Word.
 # Запускать можно сколько угодно раз.
-DIR="$HOME/Library/Containers/com.microsoft.Word/Data/Documents/wef"
-FILE="$DIR/nomerok.xml"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$HERE/Nomerok.dotm"
+OFFICE="$HOME/Library/Group Containers/UBF8T346G9.Office"
+DIR="$OFFICE/User Content.localized/Startup.localized/Word"
 
 finish() { # окно остаётся открытым, пока итог не прочитали
   echo
@@ -11,51 +13,36 @@ finish() { # окно остаётся открытым, пока итог не 
 }
 
 echo
-echo "Устанавливаю «Номерок» для Word."
-echo "Если macOS спросит разрешение на доступ к данным других приложений, нажмите «Разрешить»."
-echo
-
-if [ ! -d "$HOME/Library/Containers/com.microsoft.Word" ]; then
-  echo "НЕ УСТАНОВЛЕНО: на этом компьютере не нашёлся Word."
-  echo "Установите его, один раз запустите и повторите."
+if [ ! -f "$SRC" ]; then
+  echo "НЕ УСТАНОВЛЕНО: рядом нет файла Nomerok.dotm. Распакуйте архив целиком."
   finish 1
 fi
-
-# Сначала готовим папку у себя, потом кладём её в Word
-READY="$(mktemp -d)/Номерок"
-mkdir -p "$READY/wef"
-cat > "$READY/wef/nomerok.xml" <<'XML'
-{{MANIFEST}}
-XML
-curl -fsSL "https://{{HOST}}/install/start.docx" -o "$READY/../Nomerok.docx" 2>/dev/null
-
-mkdir -p "$DIR" 2>/dev/null
-cp "$READY/wef/nomerok.xml" "$FILE" 2>/dev/null
-
-if [ ! -f "$FILE" ]; then
-  ln -s "$(dirname "$DIR")" "$READY/Папка Word"
-  echo "НУЖЕН ОДИН ШАГ ОТ ВАС: macOS не пускает Терминал в папку Word, но Finder туда пускает."
-  echo
-  echo "Открылось окно с двумя папками. Перетащите папку «wef» на «Папка Word»."
-  echo "Жду, дальше всё сделаю сам. Чтобы прервать, закройте это окно."
-  open "$READY"
-  T=0
-  while [ ! -f "$FILE" ]; do
-    sleep 1; T=$((T + 1))
-    if [ "$T" -ge "${NOMEROK_WAIT:-900}" ]; then echo; echo "НЕ УСТАНОВЛЕНО: папка так и не появилась. Запустите установку ещё раз."; finish 1; fi
-  done
-  echo
+if [ ! -d "$OFFICE" ]; then
+  echo "НЕ УСТАНОВЛЕНО: не нашёлся Word. Установите его, один раз откройте и повторите."
+  finish 1
 fi
-
-echo "УСТАНОВЛЕНО."
-echo
 if pgrep -xq "Microsoft Word"; then
-  echo "Сохраните документы и закройте Word (Cmd+Q). Дальше всё сделаю сам: Word откроется снова."
+  echo "Сохраните документы и закройте Word (Cmd+Q). Установка продолжится сама."
   while pgrep -xq "Microsoft Word"; do sleep 1; done
 fi
-if [ -f "$READY/../Nomerok.docx" ]; then
-  echo "Открываю Word с пробным документом. «Номерок» будет справа."
-  open -a "Microsoft Word" "$READY/../Nomerok.docx"
+
+mkdir -p "$DIR" 2>/dev/null
+if ! cp "$SRC" "$DIR/Nomerok.dotm" 2>/dev/null; then
+  # macOS может не пустить Терминал в папку Word, но Finder туда пускает
+  READY="$(mktemp -d)/Номерок"
+  mkdir -p "$READY"
+  cp "$SRC" "$READY/Nomerok.dotm"
+  ln -s "$DIR" "$READY/Автозагрузка Word"
+  echo "Открылось окно. Перетащите в нём файл «Nomerok» на папку «Автозагрузка Word»."
+  echo "Если Mac спросит, нажмите «Заменить»."
+  open "$READY"
+  T=0
+  while [ -f "$READY/Nomerok.dotm" ]; do
+    sleep 1; T=$((T + 1))
+    if [ "$T" -ge "${NOMEROK_WAIT:-900}" ]; then echo; echo "НЕ УСТАНОВЛЕНО: файл не перенесли. Запустите установку ещё раз."; finish 1; fi
+  done
 fi
-echo "В своих документах нажимайте кнопку «Номерок» на вкладке «Главная»."
+
+echo
+echo "УСТАНОВЛЕНО. Откройте Word: кнопки «Номерка» – на вкладке «Главная», справа."
 finish 0
