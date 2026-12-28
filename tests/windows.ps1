@@ -61,3 +61,4 @@ Check 'записи нет' (-not (Value))
 
 if ($bad) { "Не прошло: $bad"; exit 1 }
 'Всё прошло'
+exit 0
